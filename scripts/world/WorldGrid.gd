@@ -1,0 +1,237 @@
+## WorldGrid.gd
+## Manages and renders a 2D grid of tiles (voxel-style).
+## Rendering is done via _draw() for performance — no per-tile nodes.
+class_name WorldGrid
+extends Node2D
+
+const TILE_SIZE: int = 4
+
+# --- Tile Types ---
+
+enum TileType {
+	AIR,
+	GRASS,
+	DIRT,
+	STONE,
+	COAL,
+	IRON_ORE,
+	GOLD_ORE,
+	BEDROCK,
+}
+
+## Static data per tile type: display name, base color, hardness, friction, weight, mass.
+## hardness: hits required to break (0 = indestructible)
+## friction:  surface friction coefficient (0.0–1.0)
+## weight:    relative heaviness (affects physics / collapse)
+## mass:      kg equivalent per tile unit
+const TILE_DATA: Dictionary = {
+	TileType.AIR:      { "name": "Air",      "color": Color(0.518, 0.667, 0.911, 1.0), "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
+	TileType.GRASS:    { "name": "Grass",    "color": Color(0.22, 0.62, 0.22), "hardness": 1,  "friction": 0.70, "weight": 10,  "mass": 8.0   },
+	TileType.DIRT:     { "name": "Dirt",     "color": Color(0.50, 0.34, 0.18), "hardness": 2,  "friction": 0.60, "weight": 20,  "mass": 15.0  },
+	TileType.STONE:    { "name": "Stone",    "color": Color(0.48, 0.48, 0.50), "hardness": 5,  "friction": 0.50, "weight": 80,  "mass": 60.0  },
+	TileType.COAL:     { "name": "Coal",     "color": Color(0.18, 0.18, 0.20), "hardness": 4,  "friction": 0.45, "weight": 60,  "mass": 40.0  },
+	TileType.IRON_ORE: { "name": "Iron Ore", "color": Color(0.72, 0.42, 0.28), "hardness": 8,  "friction": 0.55, "weight": 120, "mass": 100.0 },
+	TileType.GOLD_ORE: { "name": "Gold Ore", "color": Color(0.92, 0.80, 0.10), "hardness": 6,  "friction": 0.40, "weight": 180, "mass": 150.0 },
+	TileType.BEDROCK:  { "name": "Bedrock",  "color": Color(0.12, 0.12, 0.14), "hardness": 0,  "friction": 0.80, "weight": 999, "mass": 999.0 },
+}
+
+# --- Grid Configuration ---
+
+@export var grid_width: int = 150
+@export var grid_height: int = 500
+
+## Tile border darkness (0 = no border, 0.2 = subtle border).
+@export_range(0.0, 0.5) var border_alpha: float = 00.0
+
+var _grid: Array[Array] = []
+
+# --- Signals ---
+
+signal tile_changed(grid_pos: Vector2i, new_type: TileType)
+
+# --- Lifecycle ---
+
+func _ready() -> void:
+	randomize()
+	_generate_world()
+	queue_redraw()
+
+
+func _draw() -> void:
+	for y in range(grid_height):
+		for x in range(grid_width):
+			var tile_type: TileType = _grid[y][x]
+			var rect := Rect2(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+			draw_rect(rect, TILE_DATA[tile_type]["color"])
+			if border_alpha > 0.0:
+				draw_rect(rect, Color(0.0, 0.0, 0.0, border_alpha), false)
+
+# --- World Generation ---
+
+## Blob counts and tile sizes per ore type.
+## Each blob grows organically from a random nucleus via frontier expansion.
+@export_range(1, 100) var coal_max_blobs: int = 5
+@export_range(1, 100) var coal_min_tiles: int = 4
+@export_range(1, 200) var coal_max_tiles: int = 14
+
+@export_range(1, 100) var iron_max_blobs: int = 5
+@export_range(1, 100) var iron_min_tiles: int = 3
+@export_range(1, 200) var iron_max_tiles: int = 10
+
+@export_range(1, 100) var gold_max_blobs: int = 5
+@export_range(1, 100) var gold_min_tiles: int = 2
+@export_range(1, 200) var gold_max_tiles: int = 7
+
+func _generate_world() -> void:
+	_grid.clear()
+	for y in range(grid_height):
+		var row: Array[int] = []
+		for x in range(grid_width):
+			row.append(_base_tile_at(x, y))
+		_grid.append(row)
+	_place_ore_clusters()
+
+
+func _base_tile_at(x: int, y: int) -> TileType:
+	var grass_row: int = grid_height / 4
+	if y < grass_row:
+		return TileType.AIR
+	if y == grass_row:
+		return TileType.GRASS
+	if y < grass_row + 5:
+		return TileType.DIRT
+	if y >= grid_height - 1:
+		return TileType.BEDROCK
+	return TileType.STONE
+
+
+## Places ore blobs by growing organically from random nuclei.
+## Each blob expands tile-by-tile from a frontier of candidates — no noise needed.
+func _place_ore_clusters() -> void:
+	var soil_end: int = grid_height / 4 + 5
+	var underground_end: int = grid_height - 1
+	var ud: int = underground_end - soil_end  # underground depth in tiles
+
+	# Coal — shallow to mid (depth 0%–80%)
+	_place_ore_blobs(TileType.COAL, coal_max_blobs, coal_min_tiles, coal_max_tiles,
+		soil_end, soil_end + int(0.8 * ud))
+	# Iron — mid to deep (depth 20%–100%)
+	_place_ore_blobs(TileType.IRON_ORE, iron_max_blobs, iron_min_tiles, iron_max_tiles,
+		soil_end + int(0.2 * ud), underground_end)
+	# Gold — deepest (depth 50%–100%)
+	_place_ore_blobs(TileType.GOLD_ORE, gold_max_blobs, gold_min_tiles, gold_max_tiles,
+		soil_end + int(0.5 * ud), underground_end)
+
+
+## Spawns `max_blobs` blobs of `tile_type` within the y range [min_y, max_y].
+func _place_ore_blobs(tile_type: TileType, max_blobs: int, min_tiles: int, max_tiles: int, min_y: int, max_y: int) -> void:
+	for _i in range(max_blobs):
+		var cx: int = randi_range(0, grid_width - 1)
+		var cy: int = randi_range(min_y, max_y)
+		_grow_blob(cx, cy, randi_range(min_tiles, max_tiles), tile_type)
+
+
+## Grows one organic blob starting from (cx, cy).
+## Randomly expands into neighboring STONE tiles until tile_count is reached.
+func _grow_blob(cx: int, cy: int, tile_count: int, tile_type: TileType) -> void:
+	if not _in_bounds(cx, cy) or _grid[cy][cx] != TileType.STONE:
+		return
+
+	# visited tracks both placed tiles and tiles already queued in frontier
+	var visited := {}
+	var frontier: Array[Vector2i] = []
+
+	_grid[cy][cx] = tile_type
+	visited[Vector2i(cx, cy)] = true
+	_blob_push_neighbors(cx, cy, frontier, visited)
+
+	var remaining: int = tile_count - 1
+	while remaining > 0 and frontier.size() > 0:
+		var idx: int = randi() % frontier.size()
+		var pos: Vector2i = frontier[idx]
+		frontier.remove_at(idx)
+		if not _in_bounds(pos.x, pos.y) or _grid[pos.y][pos.x] != TileType.STONE:
+			continue
+		_grid[pos.y][pos.x] = tile_type
+		_blob_push_neighbors(pos.x, pos.y, frontier, visited)
+		remaining -= 1
+
+	# Seal any isolated STONE pixels left enclosed inside the blob.
+	_fill_blob_holes(visited, tile_type)
+
+
+## Fills STONE tiles that are enclosed (≥3 ore neighbors) within the blob region.
+## Two passes handle gaps up to ~2 tiles wide.
+func _fill_blob_holes(visited: Dictionary, tile_type: TileType) -> void:
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for _pass in range(2):
+		var to_fill: Array[Vector2i] = []
+		for pos: Vector2i in visited:
+			if _grid[pos.y][pos.x] != tile_type:
+				continue
+			for d: Vector2i in dirs:
+				var npos := Vector2i(pos.x + d.x, pos.y + d.y)
+				if visited.has(npos) or not _in_bounds(npos.x, npos.y):
+					continue
+				if _grid[npos.y][npos.x] != TileType.STONE:
+					continue
+				var enclosed: int = 0
+				for d2: Vector2i in dirs:
+					var nn := Vector2i(npos.x + d2.x, npos.y + d2.y)
+					if not _in_bounds(nn.x, nn.y) or _grid[nn.y][nn.x] == tile_type:
+						enclosed += 1
+				if enclosed >= 3:
+					to_fill.append(npos)
+		for p: Vector2i in to_fill:
+			if _grid[p.y][p.x] == TileType.STONE:
+				_grid[p.y][p.x] = tile_type
+				visited[p] = true
+
+
+## Adds the 4-directional neighbors of (x, y) to the frontier if not yet visited.
+func _blob_push_neighbors(x: int, y: int, frontier: Array[Vector2i], visited: Dictionary) -> void:
+	for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var npos := Vector2i(x + offset.x, y + offset.y)
+		if not visited.has(npos):
+			visited[npos] = true
+			frontier.append(npos)
+
+# --- Public API ---
+
+func get_tile(x: int, y: int) -> TileType:
+	if not _in_bounds(x, y):
+		return TileType.AIR
+	return _grid[y][x]
+
+
+func set_tile(x: int, y: int, tile_type: TileType) -> void:
+	if not _in_bounds(x, y):
+		return
+	_grid[y][x] = tile_type
+	queue_redraw()
+	tile_changed.emit(Vector2i(x, y), tile_type)
+
+
+## Removes a tile. Returns false for indestructible tiles (AIR, BEDROCK).
+func break_tile(x: int, y: int) -> bool:
+	var current: TileType = get_tile(x, y)
+	if current == TileType.AIR or current == TileType.BEDROCK:
+		return false
+	set_tile(x, y, TileType.AIR)
+	return true
+
+
+func world_to_grid(world_pos: Vector2) -> Vector2i:
+	return Vector2i(int(world_pos.x / TILE_SIZE), int(world_pos.y / TILE_SIZE))
+
+
+func grid_to_world_center(grid_pos: Vector2i) -> Vector2:
+	return Vector2(
+		grid_pos.x * TILE_SIZE + TILE_SIZE * 0.5,
+		grid_pos.y * TILE_SIZE + TILE_SIZE * 0.5
+	)
+
+# --- Private Helpers ---
+
+func _in_bounds(x: int, y: int) -> bool:
+	return x >= 0 and x < grid_width and y >= 0 and y < grid_height
