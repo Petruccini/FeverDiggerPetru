@@ -247,8 +247,6 @@ func damage_tile(x: int, y: int, amount: float) -> void:
 		_tile_damage.erase(pos)
 		set_tile(x, y, TileType.AIR)
 		tile_excavated.emit(pos, tile, mass)
-	else:
-		queue_redraw()
 
 
 ## Returns true for any tile that physically blocks movement.

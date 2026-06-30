@@ -9,17 +9,17 @@ script = ExtResource("1_main01")
 
 [node name="WorldGrid" type="Node2D" parent="." unique_id=1698324530]
 script = ExtResource("2_wgrid01")
-coal_max_blobs = 10
+coal_max_blobs = 20
 coal_min_tiles = 80
 coal_max_tiles = 150
-iron_max_blobs = 8
+iron_max_blobs = 15
 iron_min_tiles = 50
 iron_max_tiles = 80
-gold_max_blobs = 3
+gold_max_blobs = 15
 gold_min_tiles = 20
 gold_max_tiles = 40
 
-[node name="DrillCapsule" parent="." instance=ExtResource("3_drill01")]
+[node name="DrillCapsule" parent="." unique_id=813166051 instance=ExtResource("3_drill01")]
 
 [node name="Camera2D" type="Camera2D" parent="DrillCapsule" unique_id=1732884956]
 zoom = Vector2(4, 4)
