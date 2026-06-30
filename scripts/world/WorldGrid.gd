@@ -10,10 +10,12 @@ const TILE_SIZE: int = 4
 
 enum TileType {
 	AIR,
-	EXCAVATED,  ## Passable dark void left behind after digging
+	EXCAVATED,   ## Passable dark void left behind after digging
 	GRASS,
 	DIRT,
 	STONE,
+	DEEP_STONE,  ## Darker stone layer, mid-depth
+	OBSIDIAN,    ## Dense purple rock, deepest layer
 	COAL,
 	IRON_ORE,
 	GOLD_ORE,
@@ -30,8 +32,10 @@ const TILE_DATA: Dictionary = {
 	TileType.EXCAVATED:{ "name": "Excavated", "color": Color(0.31764707, 0.20784314, 0.20784314),    "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
 	TileType.GRASS:    { "name": "Grass",     "color": Color(0.22, 0.62, 0.22),          "hardness": 1,  "friction": 0.70, "weight": 10,  "mass": 4.0   },
 	TileType.DIRT:     { "name": "Dirt",      "color": Color(0.50, 0.34, 0.18),          "hardness": 2,  "friction": 0.60, "weight": 20,  "mass": 8.0  },
-	TileType.STONE:    { "name": "Stone",     "color": Color(0.48, 0.48, 0.50),          "hardness": 8, "friction": 0.50, "weight": 80,  "mass": 15.0  },
-	TileType.COAL:     { "name": "Coal",      "color": Color(0.18, 0.18, 0.20),          "hardness": 4, "friction": 0.45, "weight": 60,  "mass": 8.0  },
+	TileType.STONE:      { "name": "Stone",      "color": Color(0.48, 0.48, 0.50),          "hardness": 8,  "friction": 0.50, "weight": 80,  "mass": 15.0  },
+	TileType.DEEP_STONE: { "name": "Deep Stone", "color": Color(0.28, 0.30, 0.38),          "hardness": 16, "friction": 0.50, "weight": 120, "mass": 22.0  },
+	TileType.OBSIDIAN:   { "name": "Obsidian",   "color": Color(0.30, 0.10, 0.38),          "hardness": 30, "friction": 0.45, "weight": 200, "mass": 35.0  },
+	TileType.COAL:       { "name": "Coal",        "color": Color(0.18, 0.18, 0.20),          "hardness": 4,  "friction": 0.45, "weight": 60,  "mass": 8.0   },
 	TileType.IRON_ORE: { "name": "Iron Ore",  "color": Color(0.72, 0.42, 0.28),          "hardness": 45, "friction": 0.55, "weight": 120, "mass": 100.0 },
 	TileType.GOLD_ORE: { "name": "Gold Ore",  "color": Color(0.92, 0.80, 0.10),          "hardness": 30, "friction": 0.40, "weight": 180, "mass": 150.0 },
 	TileType.BEDROCK:  { "name": "Bedrock",   "color": Color(0.12, 0.12, 0.14),          "hardness": 0,  "friction": 0.80, "weight": 999, "mass": 999.0 },
@@ -46,6 +50,18 @@ const TILE_DATA: Dictionary = {
 @export_range(0.0, 0.5) var border_alpha: float = 00.0
 
 var _grid: Array[Array] = []
+
+# --- Terrain noise ---
+
+## Surface noise: bumpy grass/dirt boundary.
+var _surface_noise: FastNoiseLite
+## Depth noise: smooth underground layer transitions.
+var _depth_noise: FastNoiseLite
+
+const SURFACE_AMPLITUDE: int = 8   ## ±tiles variation on the grass row
+const DIRT_AMPLITUDE: int    = 3   ## ±tiles variation on dirt thickness
+const DEEP_STONE_AMPLITUDE: int = 14  ## ±tiles variation on DEEP_STONE transition
+const OBSIDIAN_AMPLITUDE: int   = 10  ## ±tiles variation on OBSIDIAN transition
 
 # --- Signals ---
 
@@ -95,6 +111,16 @@ func _draw_tile(x: int, y: int) -> void:
 @export_range(1, 200) var gold_max_tiles: int = 7
 
 func _generate_world() -> void:
+	_surface_noise = FastNoiseLite.new()
+	_surface_noise.seed = randi()
+	_surface_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_surface_noise.frequency = 0.018
+
+	_depth_noise = FastNoiseLite.new()
+	_depth_noise.seed = randi()
+	_depth_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_depth_noise.frequency = 0.008   ## smoother underground boundaries
+
 	_grid.clear()
 	for y in range(grid_height):
 		var row: Array[int] = []
@@ -104,16 +130,36 @@ func _generate_world() -> void:
 	_place_ore_clusters()
 
 
+func _surface_row(x: int) -> int:
+	return grid_height / 4 + int(_surface_noise.get_noise_2d(float(x), 0.0) * SURFACE_AMPLITUDE)
+
+func _dirt_end_row(x: int) -> int:
+	var thickness := 4 + int((_surface_noise.get_noise_2d(float(x), 500.0) * 0.5 + 0.5) * DIRT_AMPLITUDE)
+	return _surface_row(x) + thickness
+
+func _deep_stone_row(x: int) -> int:
+	var base := int(grid_height * 0.55)
+	return base + int(_depth_noise.get_noise_2d(float(x), 0.0) * DEEP_STONE_AMPLITUDE)
+
+func _obsidian_row(x: int) -> int:
+	var base := int(grid_height * 0.78)
+	return base + int(_depth_noise.get_noise_2d(float(x), 500.0) * OBSIDIAN_AMPLITUDE)
+
+
 func _base_tile_at(x: int, y: int) -> TileType:
-	var grass_row: int = grid_height / 4
-	if y < grass_row:
+	var surface_y := _surface_row(x)
+	if y < surface_y:
 		return TileType.AIR
-	if y == grass_row:
+	if y == surface_y:
 		return TileType.GRASS
-	if y < grass_row + 5:
+	if y <= _dirt_end_row(x):
 		return TileType.DIRT
 	if y >= grid_height - 1:
 		return TileType.BEDROCK
+	if y >= _obsidian_row(x):
+		return TileType.OBSIDIAN
+	if y >= _deep_stone_row(x):
+		return TileType.DEEP_STONE
 	return TileType.STONE
 
 
@@ -143,10 +189,15 @@ func _place_ore_blobs(tile_type: TileType, max_blobs: int, min_tiles: int, max_t
 		_grow_blob(cx, cy, randi_range(min_tiles, max_tiles), tile_type)
 
 
+## Returns true for any base rock that ore blobs can replace.
+static func _is_rock(tile: TileType) -> bool:
+	return tile == TileType.STONE or tile == TileType.DEEP_STONE or tile == TileType.OBSIDIAN
+
+
 ## Grows one organic blob starting from (cx, cy).
-## Randomly expands into neighboring STONE tiles until tile_count is reached.
+## Randomly expands into neighboring rock tiles until tile_count is reached.
 func _grow_blob(cx: int, cy: int, tile_count: int, tile_type: TileType) -> void:
-	if not _in_bounds(cx, cy) or _grid[cy][cx] != TileType.STONE:
+	if not _in_bounds(cx, cy) or not _is_rock(_grid[cy][cx]):
 		return
 
 	# visited tracks both placed tiles and tiles already queued in frontier
@@ -162,17 +213,17 @@ func _grow_blob(cx: int, cy: int, tile_count: int, tile_type: TileType) -> void:
 		var idx: int = randi() % frontier.size()
 		var pos: Vector2i = frontier[idx]
 		frontier.remove_at(idx)
-		if not _in_bounds(pos.x, pos.y) or _grid[pos.y][pos.x] != TileType.STONE:
+		if not _in_bounds(pos.x, pos.y) or not _is_rock(_grid[pos.y][pos.x]):
 			continue
 		_grid[pos.y][pos.x] = tile_type
 		_blob_push_neighbors(pos.x, pos.y, frontier, visited)
 		remaining -= 1
 
-	# Seal any isolated STONE pixels left enclosed inside the blob.
+	# Seal any isolated rock pixels left enclosed inside the blob.
 	_fill_blob_holes(visited, tile_type)
 
 
-## Fills STONE tiles that are enclosed (≥3 ore neighbors) within the blob region.
+## Fills rock tiles that are enclosed (≥3 ore neighbors) within the blob region.
 ## Two passes handle gaps up to ~2 tiles wide.
 func _fill_blob_holes(visited: Dictionary, tile_type: TileType) -> void:
 	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
@@ -187,7 +238,7 @@ func _fill_blob_holes(visited: Dictionary, tile_type: TileType) -> void:
 				var npos := Vector2i(pos.x + d.x, pos.y + d.y)
 				if visited.has(npos) or not _in_bounds(npos.x, npos.y):
 					continue
-				if _grid[npos.y][npos.x] != TileType.STONE:
+				if not _is_rock(_grid[npos.y][npos.x]):
 					continue
 				var enclosed: int = 0
 				for d2: Vector2i in dirs:
@@ -197,7 +248,7 @@ func _fill_blob_holes(visited: Dictionary, tile_type: TileType) -> void:
 				if enclosed >= 3:
 					to_fill.append(npos)
 		for p: Vector2i in to_fill:
-			if _grid[p.y][p.x] == TileType.STONE:
+			if _is_rock(_grid[p.y][p.x]):
 				_grid[p.y][p.x] = tile_type
 				visited[p] = true
 
