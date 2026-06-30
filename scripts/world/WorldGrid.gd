@@ -27,7 +27,7 @@ enum TileType {
 ## mass:      kg equivalent per tile unit
 const TILE_DATA: Dictionary = {
 	TileType.AIR:      { "name": "Air",       "color": Color(0.518, 0.667, 0.911, 1.0), "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
-	TileType.EXCAVATED:{ "name": "Excavated", "color": Color(0.09, 0.08, 0.12, 1.0),    "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
+	TileType.EXCAVATED:{ "name": "Excavated", "color": Color(0.31764707, 0.20784314, 0.20784314),    "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
 	TileType.GRASS:    { "name": "Grass",     "color": Color(0.22, 0.62, 0.22),          "hardness": 1,  "friction": 0.70, "weight": 10,  "mass": 4.0   },
 	TileType.DIRT:     { "name": "Dirt",      "color": Color(0.50, 0.34, 0.18),          "hardness": 2,  "friction": 0.60, "weight": 20,  "mass": 8.0  },
 	TileType.STONE:    { "name": "Stone",     "color": Color(0.48, 0.48, 0.50),          "hardness": 8, "friction": 0.50, "weight": 80,  "mass": 15.0  },

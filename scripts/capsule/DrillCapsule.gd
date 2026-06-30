@@ -7,7 +7,7 @@ extends CharacterBody2D
 
 # ── Tunable ──────────────────────────────────────────────────────────────────
 
-@export var max_speed: float = 40.0
+@export var max_speed: float = 80.0
 @export var gravity: float = 60.0
 @export var drill_power: float = 30.0  ## damage per second at the drill tip
 

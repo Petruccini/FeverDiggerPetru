@@ -46,8 +46,12 @@ func _spawn_debris(grid_pos: Vector2i, tile: WorldGrid.TileType) -> void:
 	debris.position = world_grid.grid_to_world_center(grid_pos)
 	var color: Color  = WorldGrid.TILE_DATA[tile]["color"]
 	var size: float   = WorldGrid.TILE_SIZE * DEBRIS_SIZE_FACTOR
+	var tile_world := world_grid.grid_to_world_center(grid_pos)
+	var y_dir := signf(drill_capsule.position.y - tile_world.y)
+	if y_dir == 0.0:
+		y_dir = -1.0
 	var impulse := Vector2(
 		randf_range(-DEBRIS_IMPULSE_X, DEBRIS_IMPULSE_X),
-		-randf_range(DEBRIS_IMPULSE_Y_MIN, DEBRIS_IMPULSE_Y_MAX)
+		y_dir * randf_range(DEBRIS_IMPULSE_Y_MIN, DEBRIS_IMPULSE_Y_MAX)
 	)
 	debris.setup(color, size, world_grid, impulse, drill_capsule)

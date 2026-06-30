@@ -59,10 +59,14 @@ func _process(delta: float) -> void:
 
 	var ts: float = float(WorldGrid.TILE_SIZE)
 
-	# If the debris center is inside a solid tile (e.g. after ghost phase), push it out upward.
+	# If the debris center is inside a solid tile (e.g. after ghost phase), push it out
+	# in the direction of travel so it exits toward the capsule.
 	var center_tile := _world_grid.world_to_grid(position)
 	if WorldGrid.is_solid(_world_grid.get_tile(center_tile.x, center_tile.y)):
-		position.y = float(center_tile.y) * ts - _half - 0.5
+		if _velocity.y >= 0.0:
+			position.y = float(center_tile.y + 1) * ts + _half + 0.5
+		else:
+			position.y = float(center_tile.y) * ts - _half - 0.5
 		_velocity.y = 0.0
 
 	var next_pos := position + _velocity * delta
