@@ -66,12 +66,15 @@ func _ready() -> void:
 func _draw() -> void:
 	for y in range(grid_height):
 		for x in range(grid_width):
-			var tile_type: TileType = _grid[y][x]
-			var rect := Rect2(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE)
-			var color: Color = TILE_DATA[tile_type]["color"]
-			draw_rect(rect, color)
-			if border_alpha > 0.0:
-				draw_rect(rect, Color(0.0, 0.0, 0.0, border_alpha), false)
+			_draw_tile(x, y)
+
+
+func _draw_tile(x: int, y: int) -> void:
+	var rect  := Rect2(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE)
+	var color : Color = TILE_DATA[_grid[y][x]]["color"]
+	draw_rect(rect, color)
+	if border_alpha > 0.0:
+		draw_rect(rect, Color(0.0, 0.0, 0.0, border_alpha), false)
 
 # --- World Generation ---
 
