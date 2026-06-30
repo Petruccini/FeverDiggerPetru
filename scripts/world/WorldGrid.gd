@@ -10,6 +10,7 @@ const TILE_SIZE: int = 4
 
 enum TileType {
 	AIR,
+	EXCAVATED,  ## Passable dark void left behind after digging
 	GRASS,
 	DIRT,
 	STONE,
@@ -20,19 +21,20 @@ enum TileType {
 }
 
 ## Static data per tile type: display name, base color, hardness, friction, weight, mass.
-## hardness: hits required to break (0 = indestructible)
+## hardness: damage points required to break (0 = indestructible or passable)
 ## friction:  surface friction coefficient (0.0–1.0)
 ## weight:    relative heaviness (affects physics / collapse)
 ## mass:      kg equivalent per tile unit
 const TILE_DATA: Dictionary = {
-	TileType.AIR:      { "name": "Air",      "color": Color(0.518, 0.667, 0.911, 1.0), "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
-	TileType.GRASS:    { "name": "Grass",    "color": Color(0.22, 0.62, 0.22), "hardness": 1,  "friction": 0.70, "weight": 10,  "mass": 8.0   },
-	TileType.DIRT:     { "name": "Dirt",     "color": Color(0.50, 0.34, 0.18), "hardness": 2,  "friction": 0.60, "weight": 20,  "mass": 15.0  },
-	TileType.STONE:    { "name": "Stone",    "color": Color(0.48, 0.48, 0.50), "hardness": 5,  "friction": 0.50, "weight": 80,  "mass": 60.0  },
-	TileType.COAL:     { "name": "Coal",     "color": Color(0.18, 0.18, 0.20), "hardness": 4,  "friction": 0.45, "weight": 60,  "mass": 40.0  },
-	TileType.IRON_ORE: { "name": "Iron Ore", "color": Color(0.72, 0.42, 0.28), "hardness": 8,  "friction": 0.55, "weight": 120, "mass": 100.0 },
-	TileType.GOLD_ORE: { "name": "Gold Ore", "color": Color(0.92, 0.80, 0.10), "hardness": 6,  "friction": 0.40, "weight": 180, "mass": 150.0 },
-	TileType.BEDROCK:  { "name": "Bedrock",  "color": Color(0.12, 0.12, 0.14), "hardness": 0,  "friction": 0.80, "weight": 999, "mass": 999.0 },
+	TileType.AIR:      { "name": "Air",       "color": Color(0.518, 0.667, 0.911, 1.0), "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
+	TileType.EXCAVATED:{ "name": "Excavated", "color": Color(0.09, 0.08, 0.12, 1.0),    "hardness": 0,  "friction": 0.00, "weight": 0,   "mass": 0.0   },
+	TileType.GRASS:    { "name": "Grass",     "color": Color(0.22, 0.62, 0.22),          "hardness": 1,  "friction": 0.70, "weight": 10,  "mass": 4.0   },
+	TileType.DIRT:     { "name": "Dirt",      "color": Color(0.50, 0.34, 0.18),          "hardness": 2,  "friction": 0.60, "weight": 20,  "mass": 8.0  },
+	TileType.STONE:    { "name": "Stone",     "color": Color(0.48, 0.48, 0.50),          "hardness": 8, "friction": 0.50, "weight": 80,  "mass": 15.0  },
+	TileType.COAL:     { "name": "Coal",      "color": Color(0.18, 0.18, 0.20),          "hardness": 4, "friction": 0.45, "weight": 60,  "mass": 8.0  },
+	TileType.IRON_ORE: { "name": "Iron Ore",  "color": Color(0.72, 0.42, 0.28),          "hardness": 45, "friction": 0.55, "weight": 120, "mass": 100.0 },
+	TileType.GOLD_ORE: { "name": "Gold Ore",  "color": Color(0.92, 0.80, 0.10),          "hardness": 30, "friction": 0.40, "weight": 180, "mass": 150.0 },
+	TileType.BEDROCK:  { "name": "Bedrock",   "color": Color(0.12, 0.12, 0.14),          "hardness": 0,  "friction": 0.80, "weight": 999, "mass": 999.0 },
 }
 
 # --- Grid Configuration ---
@@ -224,20 +226,20 @@ func set_tile(x: int, y: int, tile_type: TileType) -> void:
 	tile_changed.emit(Vector2i(x, y), tile_type)
 
 
-## Removes a tile. Returns false for indestructible tiles (AIR, BEDROCK).
+## Removes a tile. Returns false for indestructible or already-open tiles.
 func break_tile(x: int, y: int) -> bool:
 	var current: TileType = get_tile(x, y)
-	if current == TileType.AIR or current == TileType.BEDROCK:
+	if current == TileType.AIR or current == TileType.EXCAVATED or current == TileType.BEDROCK:
 		return false
-	set_tile(x, y, TileType.AIR)
+	set_tile(x, y, TileType.EXCAVATED)
 	return true
 
 
-## Applies drill damage to a tile. Fades its color and removes it when fully damaged.
-## Does nothing on AIR or BEDROCK.
+## Applies drill damage to a tile. Removes it when fully damaged, leaving EXCAVATED void.
+## Does nothing on AIR, EXCAVATED, or BEDROCK.
 func damage_tile(x: int, y: int, amount: float) -> void:
 	var tile := get_tile(x, y)
-	if tile == TileType.AIR or tile == TileType.BEDROCK:
+	if tile == TileType.AIR or tile == TileType.EXCAVATED or tile == TileType.BEDROCK:
 		return
 	var hardness: float = TILE_DATA[tile]["hardness"]
 	var pos := Vector2i(x, y)
@@ -245,14 +247,14 @@ func damage_tile(x: int, y: int, amount: float) -> void:
 	if _tile_damage[pos] >= hardness:
 		var mass: float = TILE_DATA[tile]["mass"]
 		_tile_damage.erase(pos)
-		set_tile(x, y, TileType.AIR)
+		set_tile(x, y, TileType.EXCAVATED)
 		tile_excavated.emit(pos, tile, mass)
 
 
 ## Returns true for any tile that physically blocks movement.
-## AIR (and future EXCAVATED_TILES) are passable; everything else is solid.
+## AIR and EXCAVATED are both passable; everything else is solid.
 static func is_solid(tile: TileType) -> bool:
-	return tile != TileType.AIR
+	return tile != TileType.AIR and tile != TileType.EXCAVATED
 
 
 func world_to_grid(world_pos: Vector2) -> Vector2i:

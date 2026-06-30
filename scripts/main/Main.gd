@@ -50,4 +50,4 @@ func _spawn_debris(grid_pos: Vector2i, tile: WorldGrid.TileType) -> void:
 		randf_range(-DEBRIS_IMPULSE_X, DEBRIS_IMPULSE_X),
 		-randf_range(DEBRIS_IMPULSE_Y_MIN, DEBRIS_IMPULSE_Y_MAX)
 	)
-	debris.setup(color, size, world_grid, impulse)
+	debris.setup(color, size, world_grid, impulse, drill_capsule)
