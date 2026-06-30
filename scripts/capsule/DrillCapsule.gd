@@ -16,10 +16,10 @@ var world_grid: WorldGrid = null
 
 # ── Visual constants (px, TILE_SIZE = 4) ─────────────────────────────────────
 
-const BODY_RADIUS: float  = 8.0
-const DRILL_LEN: float    = 14.4
-const DRILL_TIP_W: float  = 8.4
-const _SKIN: float        = 0.1   # inset for circumference collision probes
+const BODY_RADIUS: float     = 8.0
+const DRILL_LENGTH: float    = 14.4
+const DRILL_TIP_WIDTH: float = 8.4
+const COLLISION_SKIN: float  = 0.1   # inset for circumference collision probes
 
 const COLOR_BODY   := Color(0.60, 0.65, 0.70)
 const COLOR_DRILL  := Color(0.85, 0.55, 0.20)
@@ -51,10 +51,10 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	var off := _vibration_offset
-	draw_circle(off, BODY_RADIUS, COLOR_BODY)
-	draw_circle(off + Vector2(0.0, -BODY_RADIUS * 0.4), BODY_RADIUS * 0.35, COLOR_WINDOW)
-	_draw_drill_tip(off)
+	var draw_offset := _vibration_offset
+	draw_circle(draw_offset, BODY_RADIUS, COLOR_BODY)
+	draw_circle(draw_offset + Vector2(0.0, -BODY_RADIUS * 0.4), BODY_RADIUS * 0.35, COLOR_WINDOW)
+	_draw_drill_tip(draw_offset)
 
 
 func _input(event: InputEvent) -> void:
@@ -80,19 +80,19 @@ func _update_rotation() -> void:
 
 func _update_vibration() -> void:
 	if _is_drilling_solid:
-		var perp := Vector2.from_angle(_facing_angle + PI * 0.5)
-		_vibration_offset = perp * randf_range(-VIBRATION_AMP, VIBRATION_AMP)
+		var perp_dir := Vector2.from_angle(_facing_angle + PI * 0.5)
+		_vibration_offset = perp_dir * randf_range(-VIBRATION_AMP, VIBRATION_AMP)
 	else:
 		_vibration_offset = _vibration_offset.lerp(Vector2.ZERO, 0.4)
 
 
-func _draw_drill_tip(off: Vector2) -> void:
+func _draw_drill_tip(draw_offset: Vector2) -> void:
 	# Overlaps the circle body slightly (base starts at 70% of radius).
-	var tip_base := off + Vector2(0.0, BODY_RADIUS * 0.7)
+	var tip_base := draw_offset + Vector2(0.0, BODY_RADIUS * 0.7)
 	draw_colored_polygon(PackedVector2Array([
-		tip_base + Vector2(0.0,          DRILL_LEN),
-		tip_base + Vector2( DRILL_TIP_W, 0.0),
-		tip_base + Vector2(-DRILL_TIP_W, 0.0),
+		tip_base + Vector2(0.0,             DRILL_LENGTH),
+		tip_base + Vector2( DRILL_TIP_WIDTH, 0.0),
+		tip_base + Vector2(-DRILL_TIP_WIDTH, 0.0),
 	]), COLOR_DRILL)
 
 
@@ -125,8 +125,7 @@ func _apply_gravity(delta: float) -> void:
 
 func _apply_thrust(delta: float) -> void:
 	if _drag_active:
-		velocity.x = _thrust.x
-		velocity.y = _thrust.y
+		velocity = _thrust
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, max_speed * 4.0 * delta)
 
@@ -135,13 +134,13 @@ func _resolve_collision(delta: float) -> void:
 	var motion := velocity * delta
 
 	var candidate_x := position + Vector2(motion.x, 0.0)
-	if _overlaps_solid(candidate_x):
+	if motion.x != 0.0 and _leading_edge_overlaps_solid(candidate_x, Vector2(sign(motion.x), 0.0)):
 		velocity.x = 0.0
 	else:
 		position.x = candidate_x.x
 
 	var candidate_y := position + Vector2(0.0, motion.y)
-	if _overlaps_solid(candidate_y):
+	if motion.y != 0.0 and _leading_edge_overlaps_solid(candidate_y, Vector2(0.0, sign(motion.y))):
 		velocity.y = 0.0
 	else:
 		position.y = candidate_y.y
@@ -153,47 +152,42 @@ func _process_drilling(delta: float) -> void:
 		return
 
 	var drill_dir := Vector2.from_angle(_facing_angle)
-	var perp      := Vector2.from_angle(_facing_angle + PI * 0.5)
-	var damaged   := {}
+	var perp_dir  := Vector2.from_angle(_facing_angle + PI * 0.5)
+	var visited_cells := {}
 
-	# Axial probes: from 50% of radius outward to the tip.
+	# Axial probes: evenly spaced from 50% of radius out to the drill tip.
+	var probe_start := BODY_RADIUS * 0.5
+	var probe_range := BODY_RADIUS * 0.5 + DRILL_LENGTH
 	for i in range(5):
-		var t := (BODY_RADIUS * 0.5) + i * (BODY_RADIUS * 0.5 + DRILL_LEN) / 4.0
-		_damage_probe(position + drill_dir * t, damaged, delta)
+		var reach := probe_start + i * probe_range / 4.0
+		_damage_probe(position + drill_dir * reach, visited_cells, delta)
 
 	# Lateral probes at the circle edge so the body face also drills.
 	for lateral: float in [-BODY_RADIUS * 0.65, BODY_RADIUS * 0.65]:
-		_damage_probe(position + drill_dir * BODY_RADIUS + perp * lateral, damaged, delta)
+		_damage_probe(position + drill_dir * BODY_RADIUS + perp_dir * lateral, visited_cells, delta)
 
 
-func _damage_probe(probe: Vector2, damaged: Dictionary, delta: float) -> void:
-	var gp := world_grid.world_to_grid(probe)
-	if damaged.has(gp):
+func _damage_probe(probe: Vector2, visited_cells: Dictionary, delta: float) -> void:
+	var grid_pos := world_grid.world_to_grid(probe)
+	if visited_cells.has(grid_pos):
 		return
-	damaged[gp] = true
-	if WorldGrid.is_solid(world_grid.get_tile(gp.x, gp.y)):
+	visited_cells[grid_pos] = true
+	if WorldGrid.is_solid(world_grid.get_tile(grid_pos.x, grid_pos.y)):
 		_is_drilling_solid = true
-	world_grid.damage_tile(gp.x, gp.y, drill_power * delta)
+	world_grid.damage_tile(grid_pos.x, grid_pos.y, drill_power * delta)
 
 
-## Returns true if the circle body at `pos` overlaps any solid tile.
-## Checks 8 points on the circumference (cardinal + diagonal).
-func _overlaps_solid(pos: Vector2) -> bool:
+## Returns true if the leading semicircle of the body at `pos` overlaps any solid tile.
+## Probes 5 points across the half of the circumference facing `move_dir` (every 45°).
+## Checking only the leading edge prevents corner-snagging when sliding along a wall.
+func _leading_edge_overlaps_solid(pos: Vector2, move_dir: Vector2) -> bool:
 	if world_grid == null:
 		return false
-	var r := BODY_RADIUS - _SKIN
-	var d := r * 0.707   # cos/sin 45°
-	for p: Vector2 in [
-		pos + Vector2(  0.0,   -r),
-		pos + Vector2(  0.0,    r),
-		pos + Vector2(   -r,  0.0),
-		pos + Vector2(    r,  0.0),
-		pos + Vector2(   -d,   -d),
-		pos + Vector2(    d,   -d),
-		pos + Vector2(   -d,    d),
-		pos + Vector2(    d,    d),
-	]:
-		var gp := world_grid.world_to_grid(p)
-		if WorldGrid.is_solid(world_grid.get_tile(gp.x, gp.y)):
+	var r          := BODY_RADIUS - COLLISION_SKIN
+	var base_angle := move_dir.angle()
+	for i in range(5):
+		var angle    := base_angle - PI * 0.5 + i * (PI * 0.25)  # sweep −90° to +90°
+		var grid_pos := world_grid.world_to_grid(pos + Vector2.from_angle(angle) * r)
+		if WorldGrid.is_solid(world_grid.get_tile(grid_pos.x, grid_pos.y)):
 			return true
 	return false
