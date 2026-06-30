@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://dup0mrb55e2cl" path="res://scripts/main/Main.gd" id="1_main01"]
 [ext_resource type="Script" uid="uid://cyhq2dhomqu2d" path="res://scripts/world/WorldGrid.gd" id="2_wgrid01"]
+[ext_resource type="PackedScene" path="res://scenes/capsule/DrillCapsule.tscn" id="3_drill01"]
 
 [node name="Main" type="Node2D" unique_id=181478163]
 script = ExtResource("1_main01")
@@ -18,4 +19,7 @@ gold_max_blobs = 3
 gold_min_tiles = 20
 gold_max_tiles = 40
 
-[node name="Camera2D" type="Camera2D" parent="." unique_id=1732884956]
+[node name="DrillCapsule" parent="." instance=ExtResource("3_drill01")]
+
+[node name="Camera2D" type="Camera2D" parent="DrillCapsule" unique_id=1732884956]
+zoom = Vector2(4, 4)

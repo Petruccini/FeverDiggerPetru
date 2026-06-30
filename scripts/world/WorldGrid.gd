@@ -48,6 +48,12 @@ var _grid: Array[Array] = []
 # --- Signals ---
 
 signal tile_changed(grid_pos: Vector2i, new_type: TileType)
+signal tile_excavated(grid_pos: Vector2i, tile_type: TileType, mass: float)
+
+# --- Damage state ---
+
+## Accumulated drill damage per tile. Key: Vector2i, Value: float.
+var _tile_damage: Dictionary = {}
 
 # --- Lifecycle ---
 
@@ -62,7 +68,8 @@ func _draw() -> void:
 		for x in range(grid_width):
 			var tile_type: TileType = _grid[y][x]
 			var rect := Rect2(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE)
-			draw_rect(rect, TILE_DATA[tile_type]["color"])
+			var color: Color = TILE_DATA[tile_type]["color"]
+			draw_rect(rect, color)
 			if border_alpha > 0.0:
 				draw_rect(rect, Color(0.0, 0.0, 0.0, border_alpha), false)
 
@@ -167,6 +174,8 @@ func _fill_blob_holes(visited: Dictionary, tile_type: TileType) -> void:
 	for _pass in range(2):
 		var to_fill: Array[Vector2i] = []
 		for pos: Vector2i in visited:
+			if not _in_bounds(pos.x, pos.y):
+				continue
 			if _grid[pos.y][pos.x] != tile_type:
 				continue
 			for d: Vector2i in dirs:
@@ -219,6 +228,30 @@ func break_tile(x: int, y: int) -> bool:
 		return false
 	set_tile(x, y, TileType.AIR)
 	return true
+
+
+## Applies drill damage to a tile. Fades its color and removes it when fully damaged.
+## Does nothing on AIR or BEDROCK.
+func damage_tile(x: int, y: int, amount: float) -> void:
+	var tile := get_tile(x, y)
+	if tile == TileType.AIR or tile == TileType.BEDROCK:
+		return
+	var hardness: float = TILE_DATA[tile]["hardness"]
+	var pos := Vector2i(x, y)
+	_tile_damage[pos] = _tile_damage.get(pos, 0.0) + amount
+	if _tile_damage[pos] >= hardness:
+		var mass: float = TILE_DATA[tile]["mass"]
+		_tile_damage.erase(pos)
+		set_tile(x, y, TileType.AIR)
+		tile_excavated.emit(pos, tile, mass)
+	else:
+		queue_redraw()
+
+
+## Returns true for any tile that physically blocks movement.
+## AIR (and future EXCAVATED_TILES) are passable; everything else is solid.
+static func is_solid(tile: TileType) -> bool:
+	return tile != TileType.AIR
 
 
 func world_to_grid(world_pos: Vector2) -> Vector2i:
